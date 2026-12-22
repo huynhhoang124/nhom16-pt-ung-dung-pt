@@ -476,3 +476,29 @@ test('PD-14b manager: xử lý an toàn khi CAS thành công nhưng pg_promote()
   assert.ok(hasCriticalLog, 'Phải có log CRITICAL: FAILOVER_PROMOTE_FAILED');
 });
 
+
+test('PD-14b manager: replica trùng primary hiện tại (khởi động lại sau failover) thì không failover, giữ epoch', async () => {
+  const etcd = makeMockEtcd();
+  etcd.store.set('/nhom16/parking/A/db/epoch', '2');
+  etcd.store.set('/nhom16/parking/A/db/primary', 'postgres://replica-a');
+  let down = true;
+  const manager = makeFailoverManager({
+    etcdClient: etcd,
+    parkings: [{ parkingId: 'A', primaryUrl: 'postgres://primary-a', replicaUrl: 'postgres://replica-a', sync: true }],
+    elector: {
+      isLeader: () => true, getPayload: () => null, getElectionKey: () => '/nhom16/election/failover',
+      onLeaderStart: () => () => {}, onLeaderStop: () => () => {},
+    },
+    pgClientFactory: () => ({
+      async connect() { if (down) throw new Error('timeout'); }, async query() { return { rows: [], rowCount: 1 }; }, async end() {},
+    }),
+    waitWindowMs: 0,
+    log: { info: () => {}, warn: () => {}, error: () => {} },
+  });
+  for (let i = 0; i < 2; i++) await manager.checkOnce();
+  assert.equal(manager.parkingStates[0].primaryUrl, 'postgres://replica-a');
+  const failover = manager.doFailover(manager.parkingStates[0]);
+  down = false;   // máy chủ trả lời lại ngay khi manager định failover sang chính nó
+  assert.deepEqual(await failover, { ok: false, reason: 'NO_REPLICA' });
+  assert.equal(etcd.store.get('/nhom16/parking/A/db/epoch'), '2');
+});

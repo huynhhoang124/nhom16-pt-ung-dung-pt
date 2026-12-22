@@ -156,7 +156,7 @@ async function processEvent(message, offset) {
          VALUES ($1, $2, $3)
          ON CONFLICT (session_id)
          DO UPDATE SET
-           fee = GREATEST(stats_sessions.fee, EXCLUDED.fee),
+           fee = stats_sessions.fee + EXCLUDED.fee,   -- mỗi sự kiện là số tiền thu lần đó; trùng eventId đã bị bỏ ở trên
            updated_at = NOW()`,
         [String(sessionId), String(parkingId), revenue]
       );

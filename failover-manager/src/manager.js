@@ -149,7 +149,8 @@ function makeFailoverManager({
 
   async function doFailover(state) {
     if (state.isFailingOver) return { ok: false, reason: 'ALREADY_FAILING_OVER' };
-    if (!state.replicaUrl) return { ok: false, reason: 'NO_REPLICA' };
+    // Sau một lần failover, bản khởi động lại đọc primary từ etcd = chính replica này: không còn gì để chuyển sang.
+    if (!state.replicaUrl || state.replicaUrl === state.primaryUrl) return { ok: false, reason: 'NO_REPLICA' };
 
     const targetReplicaUrl = state.replicaUrl;
     state.isFailingOver = true;
