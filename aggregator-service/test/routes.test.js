@@ -191,6 +191,12 @@ test('quản trị: xem trạng thái node, thêm bãi mới (không sửa code)
   const patch = (id, body) => agg.call(`/api/admin/nodes/${id}`, { method: 'PATCH', token: tokens.admin, body });
   assert.equal((await patch('D', { name: 'Bãi D – Long Biên', apiUrl: 'http://parking-d2:8004' })).body.name, 'Bãi D – Long Biên');
   assert.equal((await agg.call('/api/admin/nodes', { token: tokens.admin })).body.find((n) => n.parkingId === 'D').url, 'http://parking-d2:8004');
+  // tên đúng dạng mặc định vẫn đổi được; "/" cuối URL không làm hỏng các lời gọi tới bãi
+  assert.equal((await patch('D', { name: 'Bãi D' })).body.name, 'Bãi D');
+  assert.equal((await patch('D', { apiUrl: `${a.url}/` })).body.url, a.url);
+  assert.equal((await agg.call('/api/parkings/D/pricing')).status, 200);
+  await patch('D', { apiUrl: 'http://127.0.0.1:1' });
+  for (let i = 0; i < 5; i++) await agg.reg.checkOne(agg.reg.get('D')).catch(() => {});
   assert.equal((await patch('D', { apiUrl: 'khong-phai-url' })).status, 400);
   assert.equal((await patch('Z', { name: 'x' })).status, 404);
   assert.equal((await agg.call('/api/admin/nodes/D', { method: 'PATCH', token: tokens.user1, body: { name: 'x' } })).status, 403);
@@ -212,6 +218,15 @@ test('quản trị: xem trạng thái node, thêm bãi mới (không sửa code)
   agg.reg.get('D').hasLease = false;
   assert.equal((await del('D')).status, 200);
   assert.deepEqual((await agg.call('/api/parkings')).body.map((p) => p.parkingId), ['A', 'B', 'S']);
+
+  // bãi tự đăng ký qua etcd, chưa có dòng DB: sửa thì phải lưu xuống DB, vẫn dùng địa chỉ từ etcd
+  agg.reg.add({ parking_id: 'E', api_url: 'http://etcd-e:8005', zone: 'nam', hasLease: true });
+  assert.equal((await patch('E', { name: 'Bãi E – Cầu Giấy', lat: 21.03 })).status, 200);
+  const saved = (await agg.pool.query("SELECT name, api_url, lat, zone FROM parking_nodes WHERE parking_id='E'")).rows[0];
+  assert.deepEqual(saved, { name: 'Bãi E – Cầu Giấy', api_url: 'http://etcd-e:8005', lat: 21.03, zone: 'nam' });
+  // bản Aggregator khác đã thêm F mà bản này chưa kịp nạp: 409, không phải 500
+  await agg.pool.query("INSERT INTO parking_nodes(parking_id, name, api_url) VALUES ('F','Bãi F','http://f')");
+  assert.deepEqual([(await add({ parkingId: 'F', name: 'x', apiUrl: 'http://x' })).body.error], ['PARKING_EXISTS']);
 });
 
 test('TC33–TC35 đăng ký, đổi mật khẩu, khoá tạm khi sai mật khẩu nhiều lần', async (t) => {

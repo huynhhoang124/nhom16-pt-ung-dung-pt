@@ -106,10 +106,11 @@ function makeRegistry({
 
   // Bãi mới bắt đầu ở OFFLINE: lần health check thành công đầu tiên = chuyển ONLINE = đối soát luôn.
   const add = (row) => {
+    const url = row.api_url?.trim().replace(/\/+$/, '');   // "http://bai:8004/" + "/api/..." thành "//api" -> 404
     let n = nodes.get(row.parking_id);
     if (n) {
-      if (row.api_url) n.url = row.api_url;
-      if (row.name && (!n.name || row.name !== `Bãi ${row.parking_id}`)) n.name = row.name;
+      if (url) n.url = url;
+      if (row.name) n.name = row.name;
       if (row.address !== undefined) n.address = row.address;
       if (row.lat !== undefined) n.lat = row.lat;
       if (row.lng !== undefined) n.lng = row.lng;
@@ -122,7 +123,7 @@ function makeRegistry({
     n = {
       id: row.parking_id,
       name: row.name || `Bãi ${row.parking_id}`,
-      url: row.api_url,
+      url,
       address: row.address ?? null,
       lat: row.lat ?? null,
       lng: row.lng ?? null,
@@ -397,7 +398,8 @@ function makeRegistry({
       const known = nodes.get(row.parking_id);
       const dbRow = JSON.stringify(row);
       if (!known) fresh.push(row.parking_id);
-      if (!known || (known.dbRow && known.dbRow !== dbRow)) add(row);
+      // Bãi đang có lease tự báo địa chỉ và vùng qua etcd: DB chỉ bổ sung tên, địa chỉ, toạ độ.
+      if (known?.dbRow !== dbRow) add(known?.hasLease ? { ...row, api_url: undefined, zone: undefined } : row);
       nodes.get(row.parking_id).dbRow = dbRow;
     }
     return fresh;

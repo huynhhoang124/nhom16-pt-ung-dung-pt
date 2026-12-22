@@ -468,8 +468,10 @@ function makeApp({ pool, reg, cache, auth, commands, broadcasts, commandFlow, dl
     if (bad) return res.status(400).json({ error: bad });
     if (reg.get(parkingId)) return res.status(409).json({ error: 'PARKING_EXISTS' });
     const row = (await pool.query(
-      `INSERT INTO parking_nodes(parking_id, name, api_url, address, lat, lng) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      `INSERT INTO parking_nodes(parking_id, name, api_url, address, lat, lng) VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (parking_id) DO NOTHING RETURNING *`,
       [parkingId, name, apiUrl, address ?? null, la, ln])).rows[0];
+    if (!row) return res.status(409).json({ error: 'PARKING_EXISTS' });   // bản Aggregator khác vừa thêm
     reg.add(row);
     res.status(201).json(info(reg.get(parkingId)));
   });
@@ -502,11 +504,18 @@ function makeApp({ pool, reg, cache, auth, commands, broadcasts, commandFlow, dl
       lat: body.lat === undefined ? undefined : coord(body.lat, 90), lng: body.lng === undefined ? undefined : coord(body.lng, 180) };
     const cols = Object.entries(set).filter(([, v]) => v !== undefined);
     if (!cols.length) return res.json({ ...info(n), url: n.url, fails: n.fails });
-    const row = (await pool.query(
+    let row = (await pool.query(
       `UPDATE parking_nodes SET ${cols.map(([k], i) => `${k}=$${i + 2}`).join(', ')} WHERE parking_id=$1 RETURNING *`,
       [n.id, ...cols.map(([, v]) => v)])).rows[0];
-    if (row) reg.add(row);
-    else reg.add({ parking_id: n.id, ...Object.fromEntries(cols) });   // bãi khai báo qua môi trường/etcd, chưa có dòng DB
+    if (!row) {   // bãi tự đăng ký qua etcd, chưa có dòng DB: tạo dòng để không mất khi khởi động lại và tới được bản khác
+      const full = { parking_id: n.id, name: n.name, api_url: n.url, address: n.address, lat: n.lat, lng: n.lng,
+        public_url: n.publicUrl, zone: n.zone ?? 'bac', ...Object.fromEntries(cols) };
+      row = (await pool.query(
+        `INSERT INTO parking_nodes(${Object.keys(full).join(', ')})
+         VALUES (${Object.keys(full).map((_, i) => `$${i + 1}`).join(', ')}) RETURNING *`, Object.values(full))).rows[0];
+    }
+    // Bãi đang có lease: giữ địa chỉ và vùng từ etcd, trừ khi quản trị vừa sửa địa chỉ.
+    reg.add(n.hasLease ? { ...row, api_url: set.api_url, zone: undefined } : row);
     if (set.api_url) await reg.checkOne(reg.get(n.id)).catch(() => {});   // URL mới: kiểm tra ngay để trả trạng thái thật
     res.json({ ...info(reg.get(n.id)), url: reg.get(n.id).url, fails: reg.get(n.id).fails });
   });

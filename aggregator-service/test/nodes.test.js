@@ -144,6 +144,11 @@ test('PT-01 X-Instance và nạp bãi do bản Aggregator khác thêm (dùng chu
   agg.reg.sync([{ parking_id: 'Z', name: 'Z', api_url: 'http://z2' }]);
   assert.equal(agg.reg.get('E').url, 'http://etcd-e');
   assert.equal(agg.reg.get('Z').url, 'http://etcd-z');
+  // bản khác sửa tên bãi đang có lease (kể cả bãi vừa có dòng DB lần đầu): nhận tên mới, giữ địa chỉ và vùng etcd
+  agg.reg.get('E').zone = 'nam';
+  agg.reg.sync([{ parking_id: 'Z', name: 'Z mới', api_url: 'http://z2', zone: 'bac' }, { parking_id: 'E', name: 'E mới', api_url: 'http://e-cu', zone: 'bac' }]);
+  assert.deepEqual(['Z', 'E'].map((id) => [agg.reg.get(id).name, agg.reg.get(id).url]), [['Z mới', 'http://etcd-z'], ['E mới', 'http://etcd-e']]);
+  assert.equal(agg.reg.get('E').zone, 'nam');
 });
 
 test('resolveUrl: tên -> IP; IP giữ nguyên; DNS lỗi thì giữ tên', async () => {

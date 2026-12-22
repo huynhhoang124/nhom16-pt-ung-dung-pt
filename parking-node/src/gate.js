@@ -20,7 +20,8 @@ function mountGate(app, { pool, parkingId, qrSecret }) {
         [v.payload.r])).rows[0];
       if (!r) return res.status(404).json({ error: 'RESERVATION_NOT_FOUND' });
       if (r.status !== 'ACTIVE') return res.status(409).json({ error: 'QR_USED', status: r.status });
-      const out = await s.moveSlot(pool, parkingId, r.slot_code, ['RESERVED'], 'OCCUPIED', 'CAR_ENTER');
+      const out = await s.moveSlot(pool, parkingId, r.slot_code, ['RESERVED'], 'OCCUPIED', 'CAR_ENTER', undefined,
+        { reservationId: v.payload.r });
       return res.status(out.code).json(out.body);
     }
     const sess = (await pool.query(

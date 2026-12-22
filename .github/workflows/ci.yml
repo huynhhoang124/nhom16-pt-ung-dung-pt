@@ -26,6 +26,8 @@ jobs:
         working-directory: notification-service
       - run: npm ci && npm test
         working-directory: failover-manager
+      - run: npm ci && npm test
+        working-directory: stats-service
 
   frontend:
     runs-on: ubuntu-latest

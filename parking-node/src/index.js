@@ -94,7 +94,7 @@ async function main() {
 
 
   const outboxListener = new Client({
-    connectionString: env('DATABASE_URL'),
+    connectionString: pool.currentUrl ?? env('DATABASE_URL'),   // sau failover, DATABASE_URL có thể là primary cũ đã chết
   });
 
   outboxListener.on('error', (e) => {

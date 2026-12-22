@@ -191,13 +191,16 @@ function makeCommandFlow({
         row = await get(id);
       }
 
-      // Lần trước broker từ chối và còn hạn: cho gửi lại cùng commandId
-      const retryable = row.status === 'FAILED' && row.failure_phase === 'SEND' && row.publish_state === 'REJECTED';
+      // Lần trước broker từ chối và còn hạn: cho gửi lại cùng commandId.
+      // Lệnh saga hết hạn (410) cũng gửi lại: bước bù trừ phải tới được bãi khi bãi sống lại, nếu không ô bị giữ mãi.
+      const retryable = (row.status === 'FAILED' && row.failure_phase === 'SEND' && row.publish_state === 'REJECTED')
+        || (sagaId && row.status_code === 410);
       if (retryable && (sagaId || row.envelope.deadlineAt > now()) && replyReady) {
         await pool.query(
           `UPDATE commands SET status='PENDING', result=NULL, status_code=NULL, publish_state='QUEUED', failure_phase=NULL,
-             last_error=NULL, next_publish_at=now(), envelope=$2, updated_at=now()
-           WHERE id=$1 AND status='FAILED' AND publish_state='REJECTED'`, [id, sagaId ? envelope : row.envelope]);
+             last_error=NULL, next_publish_at=now(), publish_lease_until=NULL, envelope=$2, updated_at=now()
+           WHERE id=$1 AND ((status='FAILED' AND publish_state='REJECTED') OR ($3 AND status_code=410))`,
+          [id, sagaId ? envelope : row.envelope, Boolean(sagaId)]);
         row = await get(id);
       }
       if (terminal(row)) return response(row);

@@ -13,6 +13,8 @@ const STEP = {
 };
 const row = () => ({ parkingId: 'A', slotCode: '', licensePlate: '' });
 
+const ended = (saga) => ['COMPLETED', 'FAILED'].includes(saga.status);
+
 // PT-07: đặt cho đoàn xe ở nhiều bãi trong MỘT lần (Saga): được hết hoặc không giữ chỗ nào.
 export default function GroupBooking({ onDone }) {
   const [parkings, setParkings] = useState([]);
@@ -33,9 +35,9 @@ export default function GroupBooking({ onDone }) {
       api(`/api/parkings/${id}`).then((r) => r.ok && setSlotsBy((m) => ({ ...m, [id]: r.data.slots.filter((s) => s.status !== 'HIDDEN') }))));
   }, 800);
   useEffect(() => {
-    if (!saga || ['COMPLETED', 'FAILED'].includes(saga.status)) return undefined;
+    if (!saga || ended(saga)) return undefined;
     const timer = setInterval(() => api(`/api/group-reservations/${saga.id}`).then((r) => {
-      if (r.ok) { setSaga(r.data); if (r.data.status === 'COMPLETED') { setKey(newKey()); onDone?.(); } }
+      if (r.ok) { setSaga(r.data); if (ended(r.data)) setKey(newKey()); if (r.data.status === 'COMPLETED') onDone?.(); }
     }), 1500);
     return () => clearInterval(timer);
   }, [saga?.id, saga?.status]);
@@ -55,7 +57,7 @@ export default function GroupBooking({ onDone }) {
     const r = await api('/api/group-reservations', { method: 'POST', headers: { 'idempotency-key': key }, body: { items } });
     setBusy(false);
     setError(r.ok ? '' : message(r.data));
-    if (r.ok) { setSaga(r.data); onDone?.(); if (r.data.status === 'COMPLETED') setKey(newKey()); }
+    if (r.ok) { setSaga(r.data); onDone?.(); if (ended(r.data)) setKey(newKey()); }   // đã kết thúc (cả FAILED): bấm lại là lượt mới
   }
 
   return (
