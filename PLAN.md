@@ -388,3 +388,29 @@ Chỉ sửa file theo `.task-muc-nho.md`, không chạy shell/test/build/Docker,
 
 **Chưa kiểm:** unit Aggregator (đặc biệt `test/metrics.test.js`, `test/events.test.js`), unit parking-node, cú pháp Bash/k6, Docker mount/quyền ghi trên Windows và Linux, smoke 201/202/409 ở cả http/broker, tải đủ 300 VU, TC80 trên toxiproxy, bất biến sau tải và ảnh Grafana. Chưa có JSON/log/ảnh đo thực tế. Khi được chạy lệnh: chạy unit theo quy tắc chung; `bash -n scripts/do-so-sanh.sh`; smoke k6 với VU/thời lượng nhỏ trước, rồi lượt 300 VU theo tài liệu. Cần đối chiếu ngưỡng p95 với bản SLO mục 3.3 khi đo, không sửa ngưỡng theo kết quả sau chạy.
 
+
+## Sửa lỗi sau khi rà bản `main` 19f5897 (22/12)
+
+Nhánh `huynh/sua-loi-main`, tách từ `origin/main`. Mỗi lỗi đã tái hiện hoặc lần theo hết code. Kiểm: test của service bị đụng, frontend test + build.
+
+**parking-node, stats-service, failover-manager**
+- [x] `slots.js` (`payIn`, `moveSlot`): đổi trường `total` của `PAYMENT_COMPLETED` thành `sessionTotal`. Trường cũ đè số ô của bãi nên mỗi lần trả tiền có thể báo nhầm "sắp đầy" cho mọi người và làm sai sức chứa ở stats-service.
+- [x] `slots.js` (`expireDue`): cho hết hạn cả `PENDING_SAGA`, nếu không ô bị giữ mãi khi bước huỷ của saga không tới được bãi.
+- [x] `commands.js`: lệnh saga quá hạn không giữ kết quả 410 trong inbox, để lần gửi lại cùng ID được thực hiện.
+- [x] `gate.js`, `slots.js` (`moveSlot`): quét QR chỉ cho vào khi ô đang giữ cho đúng lượt đặt của QR đó.
+- [x] `index.js`: kết nối `LISTEN outbox` dùng primary hiện tại (`pool.currentUrl`), để bãi khởi động lại được sau failover.
+- [x] `stats-service/src/consumer.js`: cộng dồn `fee` của phiên thay cho `GREATEST` (trả phần chênh bị mất doanh thu). Thêm test và chạy trong CI.
+- [x] `failover-manager/src/manager.js`: không failover khi replica trùng primary hiện tại.
+
+**aggregator-service**
+- [x] `command-flow.js`: lệnh saga kết thúc 410 được gửi lại. `saga.js`: bước đang gửi dở lúc Aggregator chết được coi là `UNKNOWN` rồi bù trừ.
+- [x] `index.js`, `nodes.js`, `routes.js`: bật etcd vẫn đồng bộ bảng `parking_nodes` giữa các Aggregator; bãi đang có lease giữ địa chỉ và vùng từ etcd; sửa bãi chỉ có trong etcd thì ghi thêm dòng DB; thêm trùng mã trả 409.
+- [x] `nodes.js` (`add`): bỏ `/` cuối URL bãi; cho đổi tên thành đúng "Bãi <mã>".
+- [x] `sessions-routes.js`: thống kê của nhân viên có `exited` khi dùng stats-service.
+
+**frontend**
+- [x] `command-client.js`: key do trang truyền vào thắng key cũ lưu lại, trừ khi lệnh cũ còn đang xử lý.
+- [x] `ParkingDetail.jsx`: đổi biển số thì sinh key mới. `GroupBooking.jsx`: saga `FAILED` cũng sinh key mới. `Gate.jsx`: token hết hạn thì về trang đăng nhập.
+
+**Dependency**
+- [x] `npm audit fix` (không `--force`) ở các package, chỉ đổi lockfile.
