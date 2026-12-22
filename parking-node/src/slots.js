@@ -213,6 +213,8 @@ function moveSlot(pool, parkingId, slotCode, from, to, type, plate, opts = {}) {
         `UPDATE reservations SET status='USED' WHERE id = (
            SELECT id FROM reservations WHERE slot_id=$1 AND status='ACTIVE' ORDER BY start_time LIMIT 1)
          RETURNING id, user_id, license_plate`, [slotId])).rows[0];
+      // Quét QR: ô đang giữ cho lượt đặt khác (QR của lượt sau trên cùng ô) thì không cho vào.
+      if (opts.reservationId && r?.id !== opts.reservationId) throw new Abort(409, { error: 'INVALID_STATE' });
       plate = plate || r?.license_plate || null;          // xe đặt trước: lấy biển số từ đặt chỗ
       const denied = await guardAdminIn(c, { licensePlate: plate });
       if (denied) throw new Abort(denied.code, denied.body);
@@ -256,7 +258,7 @@ function moveSlot(pool, parkingId, slotCode, from, to, type, plate, opts = {}) {
         // (CAR_EXIT chỉ tính doanh thu khi cả phiên trả tiền mặt lúc ra).
         if (q.due > 0 && open.paid_at) {
           await emit(c, parkingId, 'PAYMENT_COMPLETED', slotCode, undefined, 0, null, {
-            event: 'PAYMENT_COMPLETED', sessionId: open.id, fee: q.due, total: Number(session.fee), paymentMethod: 'CASH',
+            event: 'PAYMENT_COMPLETED', sessionId: open.id, fee: q.due, sessionTotal: Number(session.fee), paymentMethod: 'CASH',
             occurredAt: session.exitedAt,
           });
         }
@@ -352,9 +354,10 @@ async function payIn(c, { sessionId, method, paymentKey, userId, parkingId }) {
       await emit(c, parkingId, 'PAYMENT_COMPLETED', session.slotCode, undefined, 0, null, {
         event: 'PAYMENT_COMPLETED',
         sessionId,
-        // fee = số tiền thu lần này (doanh thu cộng thêm); trả phần chênh thì khác tổng phí của phiên (total).
+        // fee = số tiền thu lần này (doanh thu cộng thêm); trả phần chênh thì khác tổng phí của phiên (sessionTotal).
+        // Không đặt tên `total`: emit() đã dùng total cho số ô của bãi.
         fee: q.due,
-        total: Number(session.fee),
+        sessionTotal: Number(session.fee),
         occurredAt: session.paidAt,
       });
     }
@@ -427,8 +430,9 @@ function confirmSagaIn(c, id, userId, sagaId, step) {
 }
 
 // Hết hạn theo đồng hồ DB của CHÍNH bãi này (một nguồn thời gian duy nhất, không tin giờ client).
+// Gồm cả PENDING_SAGA: bước huỷ của saga không tới được bãi thì ô vẫn được nhả; confirm đến muộn nhận 404 và saga bù trừ.
 async function expireDue(pool, parkingId) {
-  const due = await pool.query(`SELECT id FROM reservations WHERE status='ACTIVE' AND expire_time < now()`);
+  const due = await pool.query(`SELECT id FROM reservations WHERE status IN ('ACTIVE','PENDING_SAGA') AND expire_time < now()`);
   for (const { id } of due.rows) await endReservation(pool, parkingId, id, 'EXPIRED');
   return due.rows.length;
 }

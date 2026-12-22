@@ -84,6 +84,21 @@ test('TC29–TC32 QR ở cổng: đúng thì vào/ra được; sửa ký tự 40
   assert.equal((await call('/api/reservations')).body[0].qrToken, undefined);
 });
 
+test('QR của lượt đặt sau không vào được bằng chỗ đang giữ cho người khác', async (t) => {
+  const { call, pool, close } = await start();
+  t.after(close);
+  const book = (id, userId, plate) => call('/api/reservations', { method: 'POST',
+    body: { requestId: id, userId, slotCode: 'B01', licensePlate: plate, durationMinutes: 30,
+      ...(userId === 'bob' && { startTime: new Date(Date.now() + 40 * 60_000).toISOString() }) } });
+  const alice = await book('a', 'alice', '30A-111.11');
+  const bob = await book('b', 'bob', '30A-222.22');
+  assert.deepEqual([alice.status, bob.status], [201, 201]);
+  const scan = (token) => call('/api/gate/scan', { method: 'POST', body: { token, action: 'enter' } });
+  assert.deepEqual(await scan(bob.body.qrToken), { status: 409, body: { error: 'INVALID_STATE' } });
+  assert.deepEqual((await pool.query('SELECT status FROM reservations ORDER BY start_time')).rows.map((r) => r.status), ['ACTIVE', 'ACTIVE']);
+  assert.equal((await scan(alice.body.qrToken)).body.session.userId, 'alice');
+});
+
 test('NV-01 HTTP: kiểm giờ đến / thời lượng; đặt trước rồi xem lịch slot', async (t) => {
   const { call, close } = await start();
   t.after(close);

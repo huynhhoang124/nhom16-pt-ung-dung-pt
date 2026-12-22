@@ -333,9 +333,13 @@ test('trả sớm, quá 15 phút: nhân viên thu tiền mặt phần chênh th�
   const exit = await exitA01(pool, { cash: true });
   assert.deepEqual([exit.code, exit.body.session.fee, exit.body.session.collected], [200, 75000, 40000]);
   assert.deepEqual(await paidEvents(pool), [[35000, 35000], [40000, 75000]]);   // phần chênh tiền mặt cũng là doanh thu
+  // total trong mọi sự kiện là số ô của bãi (cảnh báo "sắp đầy" và stats-service dùng), không phải số tiền
+  const slots = (await s.availability(pool, P)).total;
+  const totals = (await pool.query('SELECT payload FROM parking_events')).rows.map((r) => r.payload.total);
+  assert.ok(totals.every((n) => n === slots), JSON.stringify(totals));
 });
 const paidEvents = async (pool) => (await pool.query(
-  `SELECT payload FROM parking_events WHERE event_type='PAYMENT_COMPLETED' ORDER BY id`)).rows.map((r) => [r.payload.fee, r.payload.total]);
+  `SELECT payload FROM parking_events WHERE event_type='PAYMENT_COMPLETED' ORDER BY id`)).rows.map((r) => [r.payload.fee, r.payload.sessionTotal]);
 
 test('key thanh toán đã dùng cho phiên khác: 422, không trả lại kết quả của phiên kia, phiên này vẫn chưa trả', async () => {
   const pool = await makePool();
@@ -387,6 +391,15 @@ test('hết hạn: reservation quá giờ -> EXPIRED, slot AVAILABLE; chưa quá
   assert.deepEqual(await slot(pool, 'A01'), { status: 'AVAILABLE', version: 2 });
   assert.equal((await slot(pool, 'A02')).status, 'RESERVED');
   assert.equal(await s.expireDue(pool, P), 0);
+});
+
+test('hết hạn: chỗ saga chưa xác nhận (PENDING_SAGA) quá giờ cũng được nhả', async () => {
+  const pool = await makePool();
+  const r = await s.reserve(pool, P, { ...req('g1', 'A01'), sagaId: 'saga-1' });
+  assert.equal(r.body.status, 'PENDING_SAGA');
+  await pool.query(`UPDATE reservations SET expire_time = now() - interval '1 minute' WHERE id=$1`, [r.body.id]);
+  assert.equal(await s.expireDue(pool, P), 1);
+  assert.equal((await slot(pool, 'A01')).status, 'AVAILABLE');
 });
 
 test('availability, danh sách slot và reservation của user', async () => {

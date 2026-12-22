@@ -204,6 +204,8 @@ function makeCommandProcessor({ pool, parkingId, internalKey, reservationMinutes
         // PD-06: TTL của RabbitMQ chỉ tính lúc tin nằm trong queue; tin đã prefetch rồi chờ s.tail có thể quá hạn.
         // Không áp dụng nữa, lưu kết quả 410 vào inbox để gửi lại cùng messageId cũng nhận đúng kết quả này.
         out = { code: 410, body: { error: 'COMMAND_EXPIRED' } };
+        // Lệnh saga được leader gửi lại cùng ID với hạn mới: không giữ 410, để lần sau thực hiện thật.
+        if (env.payload.sagaId) await c.query('DELETE FROM inbox_messages WHERE message_id=$1', [env.messageId]);
       } else {
         await beforeDispatch?.(m, c); // Test-only faults exercise the real inbox transaction rollback.
         out = adminCommand ? await dispatchAdminIn(c, env, { parkingId }) : await dispatch(c, env, { parkingId, reservationMinutes, qrSecret });
