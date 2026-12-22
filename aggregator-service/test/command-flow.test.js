@@ -133,6 +133,18 @@ test('definite mandatory return is FAILED_TO_SEND; safe retry uses original row/
   const a=await flow.execute(request);assert.equal(a.code,404);assert.equal(a.body.sendStatus,'FAILED_TO_SEND');
   set(opts=>handle(reply(opts)));const b=await flow.execute(request);assert.equal(b.code,201);assert.equal(b.body.commandId,a.body.commandId);
 });
+test('lệnh saga hết hạn (410) được gửi lại cùng ID với hạn mới; lệnh thường thì giữ kết quả 410',async t=>{
+  const {flow,set,calls,pool}=await setup(t,{waitMs:200});
+  const expire=async id=>pool.query("UPDATE commands SET status='EXPIRED',status_code=410,result='{\"error\":\"COMMAND_EXPIRED\"}' WHERE id=$1",[id]);
+  const sagaId='11111111-1111-4111-8111-111111111111',key=`${sagaId}:0:cancel`;
+  const cancel={parkingId:'A',type:'cancel',user,payload:{sagaId,step:0,reservationId:sagaId},key,fencingToken:1};
+  set(()=>{});
+  assert.equal((await flow.execute(cancel)).code,202);await expire(key);
+  assert.equal((await flow.execute(cancel)).code,202);
+  assert.deepEqual(calls.map(c=>c.messageId),[key,key]);assert(calls[1].deadlineAt>calls[0].deadlineAt);
+  assert.equal((await flow.execute(request)).code,202);await expire('user:key');
+  assert.equal((await flow.execute(request)).code,410);assert.equal(calls.length,3);
+});
 test('duplicate and conflicting late replies cannot overwrite terminal result; correlation/actor/signature checked',async t=>{
   const {flow,handle,calls}=await setup(t);await flow.execute(request);const before=await flow.get('user:key');
   assert.equal(await handle(reply(calls[0])),true);assert.equal(await handle(reply(calls[0],{id:'different'})),false);

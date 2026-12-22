@@ -145,6 +145,8 @@ function makeBrokerSagas({ pool, commandFlow, leader }) {
     for (let i = saga.steps.length - 1; i >= 0; i--) {
       if (!active() || token() !== fence) return saga;
       const step = saga.steps[i];
+      // Đã ghi ý định gửi nhưng Aggregator chết trước khi lưu kết quả: bãi có thể đã giữ chỗ.
+      if (step.state === 'PENDING' && step.messageId) step.state = 'UNKNOWN';
       if (step.state === 'UNKNOWN') {
         const r = await reserve(saga, i, fence);
         if (!r || r.body?.error === 'STALE_LEADER') return saga;

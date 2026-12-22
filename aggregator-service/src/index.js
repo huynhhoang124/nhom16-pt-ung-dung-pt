@@ -226,13 +226,17 @@ async function main() {
     log.info(`Bãi ${n.id}: ${prev} -> ${n.status}`);
     emitSocket(io, 'NODE_STATUS', { parkingId: n.id, status: n.status });
   };
+  // Đồng bộ danh sách bãi chạy riêng, không chặn health check: db-agg chết hay treo thì vẫn biết bãi nào sống.
+  let syncing = null;
+  const syncNodes = () => {
+    syncing ??= pool.query('SELECT * FROM parking_nodes')
+      .then(({ rows }) => reg.sync(rows).forEach((id) => log.info(`Nạp bãi mới ${id} (do bản Aggregator khác thêm)`)))
+      .catch((e) => log.error('đồng bộ danh sách bãi lỗi', { error: e.message }))
+      .finally(() => { syncing = null; });
+  };
   const check = () => {
-    const p = hasEtcd
-      ? Promise.resolve()
-      : pool.query('SELECT * FROM parking_nodes')
-          .then(({ rows }) => reg.sync(rows).forEach((id) => log.info(`Nạp bãi mới ${id} (do bản Aggregator khác thêm)`)));
-    return p
-      .then(() => reg.check(onChange))
+    syncNodes();
+    return reg.check(onChange)
       .then(() => {
         reg.all().filter((n) => n.status === 'ONLINE').forEach(reconcileQueue.enqueue);
       })

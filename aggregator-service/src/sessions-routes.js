@@ -193,6 +193,7 @@ function mountSessions(app, {
         return res.json({
           total: {
             sessions: Number(own.sessions) || 0,
+            exited: Number(own.exited) || 0,
             revenue: Number(own.revenue) || 0,
             occupied: Number(own.occupied) || 0,
             total: Number(own.total) || 0,

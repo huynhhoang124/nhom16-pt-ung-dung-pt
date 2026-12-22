@@ -64,6 +64,20 @@ test('TC76: bước ba lỗi; leader mới tiếp tục bù trừ đang dở', a
   assert.equal((await nodes.A.pool.query('SELECT status FROM reservations')).rows[0].status, 'CANCELLED');
 });
 
+test('Aggregator chết khi đang gửi một bước: leader mới hỏi lại bước đó rồi huỷ, không để ô bị giữ', async (t) => {
+  const { nodes, agg, calls, sagas } = await system(t, 'B');
+  const { saga } = await sagas.start('user1', 'crash', ['A', 'B'].map(item));
+  await nodes.A.pool.query("DELETE FROM reservations; UPDATE parking_slots SET status='AVAILABLE'; DELETE FROM inbox_messages");
+  // nhật ký dừng ở "sắp gửi reserve cho A", trong khi A đã giữ chỗ
+  const steps = [{ ...item('A'), state: 'PENDING', messageId: `${saga.id}:0:reserve`, action: 'reserve' }, { ...item('B'), state: 'PENDING' }];
+  await agg.pool.query("UPDATE sagas SET status='RUNNING', steps=$2 WHERE id=$1", [saga.id, JSON.stringify(steps)]);
+  calls.length = 0;
+  assert.equal(await sagas.recover(0), 1);
+  assert.deepEqual(calls.map((c) => [c.parkingId, c.type]), [['A', 'reserve'], ['A', 'cancel']]);   // B chưa gửi thì không đụng tới
+  assert.equal((await agg.pool.query('SELECT status FROM sagas WHERE id=$1', [saga.id])).rows[0].status, 'FAILED');
+  assert.equal((await nodes.A.pool.query("SELECT status FROM parking_slots WHERE slot_code='A01'")).rows[0].status, 'AVAILABLE');
+});
+
 test('follower chỉ ghi PENDING; leader nhận và chạy saga', async (t) => {
   const { agg, sagas, setLeader } = await system(t);
   setLeader(false);
