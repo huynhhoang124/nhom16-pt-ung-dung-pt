@@ -28,7 +28,10 @@ export function makeCommandClient({api,socket,storage,user,newKey,digest,interva
   async function request(path,opts={},onPending=()=>{}){
     const userId=user()?.id;
     const fingerprint=await digest(JSON.stringify({userId,path,method:opts.method,body:opts.body??null}));
-    const key=keys[fingerprint]?.key??opts.headers?.['idempotency-key']??newKey();
+    // Key trang truyền vào là ý định hiện tại của người dùng; key đã lưu chỉ thắng khi lệnh đó còn đang xử lý.
+    // Nếu không, một lần 504 cũ làm lượt đặt/trả tiền mới nhận lại kết quả cũ (vd lượt đã huỷ) và báo thành công sai.
+    const saved=keys[fingerprint];
+    const key=(saved?.commandId&&saved.key)||opts.headers?.['idempotency-key']||saved?.key||newKey();
     keys[fingerprint]={key};save();
     const r=await api(path,{...opts,headers:{...opts.headers,'idempotency-key':key}});
     if(r.status!==202&&!r.data?.unknown){if(r.status!==0&&r.status!==504){delete keys[fingerprint];save();}return r;}

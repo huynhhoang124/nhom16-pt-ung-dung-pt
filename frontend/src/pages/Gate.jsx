@@ -84,8 +84,8 @@ export default function Gate({ parkingId }) {
 
   async function call(action, value) {
     const body = { token: value.trim(), action };
-    // keepSession: QR sai/hết hạn trả 401 — đó là lỗi của mã, không phải phiên đăng nhập của nhân viên.
-    let r = await api(`/api/parkings/${parkingId}/gate/scan`, { method: 'POST', body, keepSession: true });
+    // QR sai/hết hạn cũng trả 401 nhưng với mã INVALID_QR/QR_EXPIRED; api() chỉ đăng xuất khi mã là UNAUTHORIZED (token hết hạn).
+    let r = await api(`/api/parkings/${parkingId}/gate/scan`, { method: 'POST', body });
     const down = centralDown(r);
     if (down) r = await nodeApi(parkingId, '/api/gate/scan', { method: 'POST', body });
     setDirect(down);

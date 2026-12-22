@@ -59,7 +59,9 @@ export default function ParkingDetail({ parkingId, user, onBack, onMine, initial
   const [rules, setRules] = useState(null);           // bảng giá của bãi -> phí ước tính khi đặt
   const [myCars, setMyCars] = useState(() => vehicles.list());
   useEffect(() => { if (user.role === 'USER') api(`/api/parkings/${parkingId}/pricing`).then((r) => r.ok && setRules(r.data)); }, [parkingId, user.role]);
-  const changeWhen = (v) => { setWhen(v); setPending((pd) => pd && { ...pd, key: newKey(), unknown: false }); };
+  const renewKey = () => setPending((pd) => pd && { ...pd, key: newKey(), unknown: false });   // đổi nội dung đặt = lượt đặt khác
+  const changeWhen = (v) => { setWhen(v); renewKey(); };
+  const changePlate = (v) => { setPlate(v); renewKey(); if (note?.field === 'plate') setNote(null); };
   const [acting, setActing] = useState(false);        // nhân viên đang gửi xe vào/ra: khoá nút, chống bấm đúp
   const [occupant, setOccupant] = useState(null);     // phiên gửi của ô đang có xe: biển số, giờ vào, phí tạm tính
   const [charge, setCharge] = useState(null);         // bước thu tiền mặt khi xe ra mà chưa trả: { slotCode, fee, breakdown, received }
@@ -135,7 +137,7 @@ export default function ParkingDetail({ parkingId, user, onBack, onMine, initial
       setBooked({ slotCode: pending.slotCode, plate, start: r.data.start_time, end: r.data.end_time, expire: r.data.expire_time });
       setPending(null);
     } else if (r.status === 504 || r.status === 0) {
-      setPending({ ...pending, unknown: true });   // giữ nguyên key để thử lại an toàn
+      setPending((pd) => (pd?.key === pending.key ? { ...pd, unknown: true } : pd));   // giữ nguyên key để thử lại an toàn; đã sửa form trong lúc chờ thì là lượt mới
       setNote({ kind: 'error', text: message(r.status ? r.data : { error: 'TIMEOUT_UNKNOWN_RESULT' }) });
     } else {
       // Bãi đã từ chối: giữ form để sửa và gửi lại (key mới vì là yêu cầu mới).
@@ -408,7 +410,7 @@ export default function ParkingDetail({ parkingId, user, onBack, onMine, initial
                     <label className="field">Biển số
                       <input placeholder="vd 30A-123.45" value={plate} required autoComplete="off" list="my-vehicles"
                         aria-invalid={note?.field === 'plate' ? 'true' : undefined}
-                        onChange={(e) => { setPlate(e.target.value); if (note?.field === 'plate') setNote(null); }} />
+                        onChange={(e) => changePlate(e.target.value)} />
                       <datalist id="my-vehicles">{myCars.map((v) => <option key={v} value={v} />)}</datalist>
                       {note?.field === 'plate' && <span className="error">{note.text}</span>}
                     </label>
@@ -417,7 +419,7 @@ export default function ParkingDetail({ parkingId, user, onBack, onMine, initial
                         <span className="muted small">Xe của tôi:</span>
                         {myCars.map((v) => (
                           <button type="button" key={v} className={normPlate(plate) === normPlate(v) ? 'chip on' : 'chip'} aria-pressed={normPlate(plate) === normPlate(v)}
-                            onClick={() => { setPlate(v); if (note?.field === 'plate') setNote(null); }}>{v}</button>
+                            onClick={() => changePlate(v)}>{v}</button>
                         ))}
                       </div>
                     )}
@@ -435,7 +437,7 @@ export default function ParkingDetail({ parkingId, user, onBack, onMine, initial
                       )}
                     </div>
                     <label className="field">Thời lượng gửi
-                      <select value={duration} onChange={(e) => { setDuration(Number(e.target.value)); setPending({ ...pending, key: newKey(), unknown: false }); }}>
+                      <select value={duration} onChange={(e) => { setDuration(Number(e.target.value)); renewKey(); }}>
                         {[60, 120, 180, 240, 480, 720, 1440].map((m) => <option key={m} value={m}>{m / 60} giờ</option>)}
                       </select>
                     </label>
